@@ -63,9 +63,11 @@ REDEMPTION_RESULT_PATTERN = re.compile(
     r"^兑换码使用(?P<status>成功|失败): .+ \((?P<index>\d+)/(?P<total>\d+)\)$"
 )
 REDEMPTION_SUMMARY_PATTERN = re.compile(r"^成功使用了(?P<count>\d+)个兑换码:$")
+# M7A v2026.11.19 起写“剩余奖励次数”；“启用历战余响”这一步先打这一行再开打，不另起标题。
 ECHO_OF_WAR_PATTERN = re.compile(
-    r"^历战余响本周可领取奖励次数[：:](?P<remaining>\d+)/(?P<total>\d+)$"
+    r"^历战余响本周(?:可领取|剩余)奖励次数[：:](?P<remaining>\d+)/(?P<total>\d+)$"
 )
+ECHO_FAILED_PREFIX = "历战余响失败："
 DIVERGENT_SCORE_PATTERN = re.compile(
     r"^差分宇宙积分[：:]\s*(?P<score>\d+)\s*/\s*(?P<total>\d+)$"
 )
@@ -233,10 +235,12 @@ def parse_m7a_run(
     force_failed: bool = False,
     power_plan_remaining: dict[str, int] | None = None,
     default_instance: str = "",
+    echo_instance: str = "",
 ) -> RunReport:
     """Parse only the content after the run's recorded byte checkpoint.
 
     ``default_instance`` 是计划打完后清体力用的副本（“类型 - 名称”），新写法的日志里不写名字。
+    ``echo_instance`` 是历战余响打的首领（“历战余响 - 名称”），日志里同样不写。
     """
     power_plan_remaining = power_plan_remaining or {}
     report = RunReport(run_stage=run_stage)
@@ -245,6 +249,7 @@ def parse_m7a_run(
     active_plan: StaminaRun | None = None
     active_activity: StaminaRun | None = None
     active_default_stamina: StaminaRun | None = None
+    active_echo: StaminaRun | None = None
     pending_activity_name = ""
     pending_activity_remaining: int | None = None
     pending_activity_batch_count = 0
@@ -274,6 +279,7 @@ def parse_m7a_run(
             label = section_match.group("label").strip()
             if label.startswith("开始") and label not in {"开始运行", "开始检测更新"}:
                 active_section = label.removeprefix("开始").strip()
+                active_echo = None
                 if active_section != "执行体力计划":
                     active_plan = None
                     pending_plan_batch_count = 0
@@ -387,11 +393,25 @@ def parse_m7a_run(
 
         echo_match = ECHO_OF_WAR_PATTERN.match(message)
         if echo_match:
-            _append_unique(
-                report.other_tasks,
-                "历战余响：本周剩余奖励次数 "
-                f"{echo_match.group('remaining')}/{echo_match.group('total')}",
-            )
+            echo_remaining = int(echo_match.group("remaining"))
+            if echo_remaining and not _in_power_plan_section(active_section):
+                # 打的次数和体力写进「体力去向」，本周还剩几次奖励由那一行算出。
+                active_echo = start_stamina_run(
+                    StaminaRun(
+                        name=echo_instance or "历战余响",
+                        source="echo",
+                        planned_count=echo_remaining,
+                    )
+                )
+                active_section = "历战余响"
+            else:
+                _append_unique(
+                    report.other_tasks,
+                    f"历战余响：本周剩余奖励次数 {echo_remaining}/{echo_match.group('total')}",
+                )
+        if active_echo is not None and message.startswith(ECHO_FAILED_PREFIX):
+            active_echo.status = "failed"
+            active_echo.reason = message.removeprefix(ECHO_FAILED_PREFIX)
 
         duration_match = DIVERGENT_DURATION_PATTERN.match(message)
         if duration_match:
@@ -510,6 +530,12 @@ def parse_m7a_run(
         shortage_match = SHORTAGE_PATTERN.match(message)
         if shortage_match:
             last_shortage = shortage_match.group("shortage")
+            if active_echo is not None and active_echo.status == "started":
+                if active_echo.completed_instances:
+                    active_echo.status = "completed"
+                else:
+                    active_echo.status = "skipped"
+                    active_echo.reason = last_shortage
 
         settled_match = SETTLED_PATTERN.match(message)
         if settled_match:
@@ -521,6 +547,10 @@ def parse_m7a_run(
                     and active_plan.completed_instances >= active_plan.planned_count
                 ):
                     _finish_plan(active_plan)
+            elif active_echo is not None:
+                active_echo.completed_instances += settled
+                if active_echo.completed_instances >= (active_echo.planned_count or 0):
+                    active_echo.status = "completed"
             elif active_section == "清体力":
                 if active_default_stamina is None:
                     active_default_stamina = start_stamina_run(

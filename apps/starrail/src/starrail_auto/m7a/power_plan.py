@@ -21,15 +21,23 @@ def _load_config(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def load_default_instance(path: Path = M7A_CONFIG_PATH) -> str:
-    """计划打完后清体力用的副本，写成“类型 - 名称”；没配置时返回空串。"""
-    data = _load_config(path)
-    instance_type = data.get("instance_type")
+def _instance(data: dict, instance_type: object) -> str:
     names = data.get("instance_names")
     name = names.get(instance_type) if isinstance(names, dict) else None
     if not isinstance(instance_type, str) or not isinstance(name, str) or name == "无":
         return ""
     return f"{instance_type.strip()} - {name.strip()}"
+
+
+def load_default_instance(path: Path = M7A_CONFIG_PATH) -> str:
+    """计划打完后清体力用的副本，写成“类型 - 名称”；没配置时返回空串。"""
+    data = _load_config(path)
+    return _instance(data, data.get("instance_type"))
+
+
+def load_echo_instance(path: Path = M7A_CONFIG_PATH) -> str:
+    """历战余响打的首领，写成“历战余响 - 名称”；没配置时返回空串。"""
+    return _instance(_load_config(path), "历战余响")
 
 
 def load_power_plan_remaining(

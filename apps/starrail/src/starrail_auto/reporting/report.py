@@ -34,6 +34,7 @@ DAILY_TASK_ALIASES = {
     "使用1次「万能合成机」": "万能合成机",
 }
 MAX_ERRORS = 3
+ECHO_STAMINA_PER_RUN = 30  # 历战余响每次 30 开拓力（M7A 的副本消耗表）
 
 
 def describe_stage(stage: str) -> str:
@@ -96,12 +97,21 @@ def _stamina_line(item: StaminaRun, *, failed: bool) -> str:
     elif item.source == "default":
         name = f"清体力：{name}"
 
+    # 历战余响不论打没打完，都写本周还剩几次奖励。
+    weekly = ""
+    if item.source == "echo":
+        left = max(0, (item.planned_count or 0) - item.completed_instances)
+        weekly = "，本周奖励已打满" if left == 0 else f"，本周奖励还剩 {left} 次"
     if item.status == "skipped":
-        return f"{SKIPPED} {name}：{item.reason or '条件不足，计划保留'}"
+        return f"{SKIPPED} {name}：{item.reason or '条件不足，计划保留'}{weekly}"
     if item.status == "failed":
-        return f"{FAILED} {name}：中途出错（{item.reason}）"
+        return f"{FAILED} {name}：中途出错（{item.reason}）{weekly}"
     if item.status != "completed":
-        return f"{FAILED} {name}：没打完" if failed else f"{WARN} {name}：没确认打完"
+        unfinished = f"{FAILED} {name}：没打完" if failed else f"{WARN} {name}：没确认打完"
+        return unfinished + weekly
+    if item.source == "echo":
+        done = item.completed_instances
+        return f"{DONE} {name}：{done} 次，{done * ECHO_STAMINA_PER_RUN} 体力{weekly}"
 
     count = _stamina_count(item)
     details = [count] if count else []

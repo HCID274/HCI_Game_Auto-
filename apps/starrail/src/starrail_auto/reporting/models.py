@@ -8,7 +8,7 @@ from typing import Any
 @dataclass
 class StaminaRun:
     name: str
-    source: str = "plan"  # plan | activity | default（计划外清体力）
+    source: str = "plan"  # plan | activity | default（计划外清体力）| echo（每周历战余响）
     activity_name: str = ""
     activity_start_remaining: int | None = None
     activity_remaining_count: int | None = None

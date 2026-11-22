@@ -7,7 +7,11 @@ from unittest.mock import patch
 
 from game_automation_core.reporting.feishu import card_text
 
-from starrail_auto.m7a.power_plan import load_power_plan_remaining
+from starrail_auto.m7a.power_plan import (
+    load_default_instance,
+    load_echo_instance,
+    load_power_plan_remaining,
+)
 from starrail_auto.reporting.models import RunReport, StaminaRun
 from starrail_auto.reporting.parser import parse_m7a_run
 from starrail_auto.reporting.reminders import format_active_reminders
@@ -508,6 +512,62 @@ class TestParser:
             "✅ 饰品提取·虫虫来袭：1 次，计划已完成",
             "✅ 清体力：侵蚀隧洞·睿治之径：2 次",
         ]
+
+    def test_weekly_echo_of_war_goes_into_stamina_with_its_boss(self) -> None:
+        # “启用历战余响”那一步没有标题：活动之后先读本周剩余奖励，再逐批结算，然后才是清体力。
+        content = """\
+|                                                   开始检测活动                                                    |
+2026-11-23 05:33:00,000 | INFO | 历战余响本周剩余奖励次数：3/3
+2026-11-23 05:33:10,000 | INFO | 开拓力：280/300
+2026-11-23 05:34:00,000 | INFO | 已结算 1 次
+2026-11-23 05:35:00,000 | INFO | 已结算 2 次
+|                                                    开始清体力                                                     |
+2026-11-23 05:35:10,000 | INFO | 体力计划 [1/1] 侵蚀隧洞 · 密伶之径，剩余 19 次
+2026-11-23 05:37:00,000 | INFO | 已结算 4 次
+2026-11-23 05:37:00,000 | INFO | 开拓力不足，结束本副本项
+2026-11-23 05:37:30,000 | INFO | 资源不足，保留当前计划的 15 次及后续计划
+2026-11-23 05:38:00,000 | INFO | 每日实训已完成
+"""
+        report = parse_m7a_run(
+            content,
+            now=datetime(2026, 11, 23, 5, 39),
+            echo_instance="历战余响 - 贪欢的月亮",
+        )
+        card = _report(report)
+
+        assert _stamina(card) == [
+            "✅ 历战余响·贪欢的月亮：3 次，90 体力，本周奖励已打满",
+            "✅ 侵蚀隧洞·密伶之径：4 次，计划还剩 15 次",
+        ]
+        assert report.other_tasks == []
+
+    def test_echo_of_war_short_on_stamina_keeps_weekly_rewards_left(self) -> None:
+        def echo_line(settled: str) -> str:
+            content = (
+                "2026-11-23 05:33:00,000 | INFO | 历战余响本周剩余奖励次数：3/3\n"
+                f"{settled}"
+                "2026-11-23 05:34:00,000 | INFO | 开拓力不足，结束本副本项\n"
+            )
+            report = parse_m7a_run(
+                content,
+                now=datetime(2026, 11, 23, 5, 35),
+                echo_instance="历战余响 - 贪欢的月亮",
+            )
+            return _stamina(_report(report))[0]
+
+        assert echo_line("") == "⏸️ 历战余响·贪欢的月亮：开拓力不足，本周奖励还剩 3 次"
+        assert echo_line("2026-11-23 05:33:30,000 | INFO | 已结算 1 次\n") == (
+            "✅ 历战余响·贪欢的月亮：1 次，30 体力，本周奖励还剩 2 次"
+        )
+
+    def test_echo_boss_is_read_from_m7a_instance_names(self, tmp_path: Path) -> None:
+        path = tmp_path / "config.yaml"
+        path.write_text(
+            "instance_type: 侵蚀隧洞\ninstance_names:\n  侵蚀隧洞: 睿治之径\n  历战余响: 贪欢的月亮\n",
+            encoding="utf-8",
+        )
+        assert load_echo_instance(path) == "历战余响 - 贪欢的月亮"
+        assert load_default_instance(path) == "侵蚀隧洞 - 睿治之径"
 
     def test_redemption_codes_are_hidden_and_counts_kept(self) -> None:
         content = """\
