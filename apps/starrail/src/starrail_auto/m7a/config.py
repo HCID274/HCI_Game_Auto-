@@ -5,13 +5,12 @@ from pathlib import Path
 
 from starrail_auto.settings import EVIDENCE_DIR, RUNTIME_DIR
 
-M7A_LAUNCHER = Path(
-    r"D:\2_Software\4_Games\StarRail\Auto\March7thAssistant_full\March7th Launcher.exe"
-)
-M7A_LOG_DIR = Path(
-    r"D:\2_Software\4_Games\StarRail\Auto\March7thAssistant_full\logs"
-)
-M7A_CONFIG_PATH = M7A_LAUNCHER.parent / "config.yaml"
+M7A_DIR = Path(r"D:\2_Software\4_Games\StarRail\Auto\March7thAssistant_full")
+M7A_LAUNCHER = M7A_DIR / "March7th Launcher.exe"
+# M7A v2026.11.30 起设置和日志搬进 userdata；旧位置再出现 config.yaml 会被它当残留挪走。
+M7A_USERDATA_DIR = M7A_DIR / "userdata"
+M7A_LOG_DIR = M7A_USERDATA_DIR / "logs"
+M7A_CONFIG_PATH = M7A_USERDATA_DIR / "config.yaml"
 M7A_CONFIG_BACKUP_DIR = RUNTIME_DIR / "m7a-config"
 DEBUG_DIR = EVIDENCE_DIR
 
